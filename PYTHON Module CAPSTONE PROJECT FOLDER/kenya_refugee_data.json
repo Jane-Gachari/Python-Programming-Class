@@ -1,0 +1,38 @@
+[
+    {
+        "time_period": "2026-06",
+        "time_period_format": "YYYY-MM",
+        "time_period_format_label": "Month",
+        "pop_type": "REF_UNHCR",
+        "pop_type_label": "Refugees under UNHCR's mandate",
+        "ref_area_region_unhcr": "RBESA",
+        "ref_area_region_unhcr_label": "Eastern and Southern Africa",
+        "ref_area_adm0": "KEN",
+        "ref_area_adm0_label": "Kenya",
+        "unit_measure": "IND",
+        "unit_measure_label": "Individual",
+        "unit_mult": 1,
+        "unit_mult_label": "Units",
+        "unit_comp": "TOT",
+        "unit_comp_label": "Total / Sum",
+        "obs_value": 630939
+    },
+    {
+        "time_period": "2025-12",
+        "time_period_format": "YYYY-MM",
+        "time_period_format_label": "Month",
+        "pop_type": "REF_UNHCR",
+        "pop_type_label": "Refugees under UNHCR's mandate",
+        "ref_area_region_unhcr": "RBESA",
+        "ref_area_region_unhcr_label": "Eastern and Southern Africa",
+        "ref_area_adm0": "KEN",
+        "ref_area_adm0_label": "Kenya",
+        "unit_measure": "IND",
+        "unit_measure_label": "Individual",
+        "unit_mult": 1,
+        "unit_mult_label": "Units",
+        "unit_comp": "TOT",
+        "unit_comp_label": "Total / Sum",
+        "obs_value": 617125
+    }
+]
