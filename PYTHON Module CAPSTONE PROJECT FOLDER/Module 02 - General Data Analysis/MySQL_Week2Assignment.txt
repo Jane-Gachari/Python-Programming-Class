@@ -1,0 +1,664 @@
+#NOTE: I accidentally created my tables in this database when i was doing assignment 1.
+use retailstore; 
+-----------------------------------------------------------------------------
+#TASK 1: Advanced Aggregation
+#Use GROUP BY, HAVING, and CASE WHEN to answer:
+#Which partners have reached more than 5,000 individual beneficiaries?
+#Which villages are served by more than one partner?
+#Which partners operate in more than 3 villages?
+#Which districts have more than 10,000 individual beneficiaries?
+#For each result, include the relevant totals.
+
+---------------------------------
+#Which partners have reached more than 5,000 individual beneficiaries?
+select partner,
+	sum(beneficiaries) as totalindividualbeneficiaries
+from beneficiary_partner_data
+where beneficiary_type = 'individuals'
+group by partner
+having totalindividualbeneficiaries > 5000;
+
+--------------------------------------------
+#Which villages are served by more than one partner?
+
+SELECT village,
+       COUNT(DISTINCT partner) AS NumberOfPartners
+FROM beneficiary_partner_data
+GROUP BY village
+HAVING COUNT(DISTINCT partner) > 1;
+
+----------------------------------------
+#Which partners operate in more than 3 villages?
+SELECT partner,
+       COUNT(DISTINCT village) AS NumberOfVillages
+FROM beneficiary_partner_data
+GROUP BY partner
+HAVING COUNT(DISTINCT village) > 3;
+----------------------------------------------------------
+#Which districts have more than 10,000 individual beneficiaries?
+SELECT d.name AS District,
+       SUM(bpd.beneficiaries) AS NumberOfIndividualBeneficiaries
+FROM beneficiary_partner_data bpd
+JOIN jurisdiction_hierarchy v
+    ON bpd.village = v.name
+JOIN jurisdiction_hierarchy d
+    ON v.parent_id = d.id
+WHERE bpd.beneficiary_type = 'Individuals'
+  AND d.type = 'District'
+GROUP BY d.name
+HAVING SUM(bpd.beneficiaries) > 10000;
+
+
+-----------------------------------------------------------------------------------------------
+#TASK 2: Combining Queries
+#Use UNION or UNION ALL to create a report showing:
+#All villages in the database
+#The partners serving those villages
+#The report should also identify villages that currently have no recorded partner activity.
+----------------------------------------------
+#Use UNION or UNION ALL to create a report showing: All villages in the database
+
+SELECT village
+FROM beneficiary_partner_data
+
+UNION
+
+SELECT village
+FROM village_locations;
+
+---------------------
+SELECT village
+FROM beneficiary_partner_data
+
+UNION ALL
+
+SELECT village
+FROM village_locations;
+
+--------------------------------------------------------
+#Use UNION or UNION ALL to create a report showing:The partners serving those villages
+SELECT village,
+       partner
+FROM beneficiary_partner_data
+
+UNION ALL
+
+SELECT village,
+       'No Partner Recorded' AS partner
+FROM village_locations;
+
+--------------------------------------------------------------------------------------------------------
+#TASK 3: Nested Queries / Subqueries
+#Use subqueries to answer:
+#	A. Above-Average Village Coverage
+#Find villages whose coverage is higher than the average village coverage.
+#Display:
+		#Village
+		#Population
+		#Beneficiaries
+		#Coverage
+#	B. Above-Average Partners
+#Find partners whose total individual beneficiaries are above the average partner total.
+#Display:
+		#Partner
+		#Total individual beneficiaries
+-------------------------------------------------------------------
+#Find villages whose coverage is higher than the average village coverage.
+#Display:
+		#Village
+		#Population
+		#Beneficiaries
+		#Coverage
+SELECT vl.village,
+       vl.total_population AS Population,
+       SUM(bpd.beneficiaries) AS Beneficiaries,
+       (SUM(bpd.beneficiaries) * 100.0 / vl.total_population) AS Coverage
+FROM beneficiary_partner_data bpd
+JOIN village_locations vl
+    ON bpd.village = vl.village
+WHERE bpd.beneficiary_type = 'Individuals'
+GROUP BY vl.village, vl.total_population
+HAVING (SUM(bpd.beneficiaries) * 100.0 / vl.total_population) >
+(
+    SELECT AVG(VillageCoverage)
+    FROM
+    (
+        SELECT (SUM(bpd2.beneficiaries) * 100.0 / vl2.total_population) AS VillageCoverage
+        FROM beneficiary_partner_data bpd2
+        JOIN village_locations vl2
+            ON bpd2.village = vl2.village
+        WHERE bpd2.beneficiary_type = 'Individuals'
+        GROUP BY vl2.village, vl2.total_population
+    ) AS CoverageTable
+)
+ORDER BY Coverage DESC;
+
+-----------------------------------------------
+#Find partners whose total individual beneficiaries are above the average partner total.
+#Display:
+		#Partner
+		#Total individual beneficiaries
+SELECT partner,
+       SUM(beneficiaries) AS TotalIndividualBeneficiaries
+FROM beneficiary_partner_data
+WHERE beneficiary_type = 'Individuals'
+GROUP BY partner
+HAVING SUM(beneficiaries) >
+(
+    SELECT AVG(PartnerTotal)
+    FROM
+    (
+        SELECT SUM(beneficiaries) AS PartnerTotal
+        FROM beneficiary_partner_data
+        WHERE beneficiary_type = 'Individuals'
+        GROUP BY partner
+    ) AS PartnerTotals
+)
+ORDER BY TotalIndividualBeneficiaries DESC;
+
+
+-----------------------------------------------------------------------------------------------------------
+#TASK 4: CTEs
+#Use a Common Table Expression (WITH) to create a district-level analysis.
+#Your result should contain:
+		#Region
+		#District
+		#Total individual beneficiaries
+		#District population
+		#Coverage
+		#Number of partners
+#Use the CTE to simplify the calculation of district-level results.
+#Important: Avoid double-counting village populations when calculating district population.
+
+SELECT v.name AS Village,
+       d.name AS District,
+       r.name AS Region
+FROM jurisdiction_hierarchy v
+JOIN jurisdiction_hierarchy d
+    ON v.parent_id = d.id
+JOIN jurisdiction_hierarchy r
+    ON d.parent_id = r.id
+WHERE v.type = 'Village';
+
+-------------------------------------
+
+WITH DistrictData AS (
+    SELECT
+        r.name AS Region,
+        d.name AS District,
+        vl.village,
+        vl.total_population,
+        SUM(bpd.beneficiaries) AS IndividualBeneficiaries,
+        COUNT(DISTINCT bpd.partner) AS VillagePartners
+    FROM beneficiary_partner_data bpd
+    JOIN village_locations vl
+        ON bpd.village = vl.village
+    JOIN jurisdiction_hierarchy v
+        ON vl.village = v.name
+    JOIN jurisdiction_hierarchy d
+        ON v.parent_id = d.id
+    JOIN jurisdiction_hierarchy r
+        ON d.parent_id = r.id
+    WHERE bpd.beneficiary_type = 'Individuals'
+    GROUP BY
+        r.name,
+        d.name,
+        vl.village,
+        vl.total_population
+)
+
+SELECT
+    Region,
+    District,
+    SUM(IndividualBeneficiaries) AS TotalIndividualBeneficiaries,
+    SUM(total_population) AS DistrictPopulation,
+    ROUND(
+        SUM(IndividualBeneficiaries) * 100.0 /
+        SUM(total_population),
+        2
+    ) AS Coverage,
+    SUM(VillagePartners) AS NumberOfPartners
+FROM DistrictData
+GROUP BY
+    Region,
+    District
+ORDER BY
+    Region,
+    District;
+    
+-----------------------------------------------------------------------------------------------------------
+#Task 5: Window Functions
+#Use window functions to analyse performance.
+-------------------
+	#A. Partner Ranking
+#Rank partners based on total individual beneficiaries using:
+#RANK() OVER (...)
+------------------
+	#B. District Ranking Within Regions
+#Rank districts within each region based on individual beneficiaries.
+#Use: PARTITION BY
+------------------
+	#C. Top Partner per District
+#Identify the highest-performing partner in each district.
+#Use: ROW_NUMBER() OVER (...)
+--------------------------------------------------------------------------------------------------------------
+#A. Partner Ranking
+#Rank partners based on total individual beneficiaries using:
+#RANK() OVER (...)
+
+SELECT
+    partner,
+    SUM(beneficiaries) AS TotalIndividualBeneficiaries,
+    RANK() OVER (
+        ORDER BY SUM(beneficiaries) DESC
+    ) AS PartnerRank
+FROM beneficiary_partner_data
+WHERE beneficiary_type = 'Individuals'
+GROUP BY partner;
+
+------------------------------------------------------------------------
+#B. District Ranking Within Regions
+#Rank districts within each region based on individual beneficiaries.
+#Use: PARTITION BY
+
+SELECT
+    r.name AS Region,
+    d.name AS District,
+    SUM(bpd.beneficiaries) AS TotalIndividualBeneficiaries,
+    RANK() OVER (
+        PARTITION BY r.name
+        ORDER BY SUM(bpd.beneficiaries) DESC
+    ) AS DistrictRank
+FROM beneficiary_partner_data bpd
+JOIN village_locations vl
+    ON bpd.village = vl.village
+JOIN jurisdiction_hierarchy v
+    ON vl.village = v.name
+JOIN jurisdiction_hierarchy d
+    ON v.parent_id = d.id
+JOIN jurisdiction_hierarchy r
+    ON d.parent_id = r.id
+WHERE bpd.beneficiary_type = 'Individuals'
+GROUP BY
+    r.name,
+    d.name
+ORDER BY
+    r.name,
+    DistrictRank;
+    
+-----------------------------------------------------------------
+#C. Top Partner per District
+#Identify the highest-performing partner in each district.
+#Use: ROW_NUMBER() OVER (...)
+
+WITH PartnerDistrictRanking AS (
+    SELECT
+        d.name AS District,
+        bpd.partner,
+        SUM(bpd.beneficiaries) AS TotalIndividualBeneficiaries,
+        ROW_NUMBER() OVER (
+            PARTITION BY d.name
+            ORDER BY SUM(bpd.beneficiaries) DESC
+        ) AS rn
+    FROM beneficiary_partner_data bpd
+    JOIN jurisdiction_hierarchy v
+        ON bpd.village = v.name
+    JOIN jurisdiction_hierarchy d
+        ON v.parent_id = d.id
+    WHERE bpd.beneficiary_type = 'Individuals'
+    GROUP BY
+        d.name,
+        bpd.partner
+)
+
+SELECT
+    District,
+    partner,
+    TotalIndividualBeneficiaries
+FROM PartnerDistrictRanking
+WHERE rn = 1
+ORDER BY District;
+
+-------------------------------------------------------------------------------------------------------------
+
+#TASK 6: Views
+#Create reusable views for programme reporting.
+#A. district_summary
+#Create a view containing:
+			#Region
+			#District
+			#District population
+			#Total individual beneficiaries
+			#Coverage
+			#Number of partners
+
+CREATE VIEW district_summary1 AS
+WITH DistrictData AS (
+    SELECT
+        r.name AS Region,
+        d.name AS District,
+        vl.village,
+        vl.total_population,
+        SUM(
+            CASE
+                WHEN bpd.beneficiary_type = 'Individuals'
+                THEN bpd.beneficiaries
+                ELSE 0
+            END
+        ) AS IndividualBeneficiaries,
+        COUNT(DISTINCT bpd.partner) AS VillagePartners
+    FROM village_locations vl
+    JOIN jurisdiction_hierarchy v
+        ON vl.village = v.name
+    JOIN jurisdiction_hierarchy d
+        ON v.parent_id = d.id
+    JOIN jurisdiction_hierarchy r
+        ON d.parent_id = r.id
+    LEFT JOIN beneficiary_partner_data bpd
+        ON vl.village = bpd.village
+    GROUP BY
+        r.name,
+        d.name,
+        vl.village,
+        vl.total_population
+)
+
+SELECT
+    Region,
+    District,
+    SUM(total_population) AS DistrictPopulation,
+    SUM(IndividualBeneficiaries) AS TotalIndividualBeneficiaries,
+    ROUND(
+        SUM(IndividualBeneficiaries) * 100.0 /
+        SUM(total_population),
+        2
+    ) AS Coverage,
+    SUM(VillagePartners) AS NumberOfPartners
+FROM DistrictData
+GROUP BY
+    Region,
+    District;        
+
+SELECT * FROM district_summary1;          
+ --------------------------------------------------------------------           
+#B. partner_summary
+#Create a view containing:
+			#Partner
+			#Total individual beneficiaries
+			#Villages served
+			#Districts reached
+CREATE VIEW partner_summary1 AS
+SELECT
+    bpd.partner AS Partner,
+    SUM(bpd.beneficiaries) AS TotalIndividualBeneficiaries,
+    COUNT(DISTINCT bpd.village) AS VillagesServed,
+    COUNT(DISTINCT d.name) AS DistrictsReached
+FROM beneficiary_partner_data bpd
+JOIN jurisdiction_hierarchy v
+    ON bpd.village = v.name
+JOIN jurisdiction_hierarchy d
+    ON v.parent_id = d.id
+WHERE bpd.beneficiary_type = 'Individuals'
+GROUP BY bpd.partner;
+
+SELECT * FROM partner_summary1;
+
+--------------------------------------------------------------------------------------------------------------
+#TASK 7: Triggers
+#Create triggers to improve data quality and monitoring.
+
+	#A. Beneficiary Validation
+#Create a BEFORE INSERT trigger that prevents a record from being inserted when beneficiaries is negative.
+DELIMITER //
+
+CREATE TRIGGER trg_validate_beneficiaries
+BEFORE INSERT ON beneficiary_partner_data
+FOR EACH ROW
+BEGIN
+    IF NEW.beneficiaries < 0 THEN
+        SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT = 'Beneficiaries cannot be negative';
+    END IF;
+END//
+
+DELIMITER ;
+
+---------------------
+#test the trigger
+INSERT INTO beneficiary_partner_data
+(partner_id, partner, village, beneficiaries, beneficiary_type)
+VALUES
+(101, 'CARE', 'Jowhar', -50, 'Individuals');
+------------------------------------------------
+	#B. Insert Logging
+#Create a trigger that records information whenever a new beneficiary record is inserted.
+#Create a suitable log table containing information such as:
+		#Log ID
+		#Partner
+		#Village
+		#Beneficiaries
+		#Date/time of insertion
+        
+CREATE TABLE beneficiary_log (
+    log_id INT AUTO_INCREMENT PRIMARY KEY,
+    partner VARCHAR(30),
+    village VARCHAR(30),
+    beneficiaries INT,
+    insertion_time DATETIME
+);
+
+-----------------------------
+DELIMITER //
+
+CREATE TRIGGER trg_beneficiary_insert_log
+AFTER INSERT ON beneficiary_partner_data
+FOR EACH ROW
+BEGIN
+    INSERT INTO beneficiary_log (
+        partner,
+        village,
+        beneficiaries,
+        insertion_time
+    )
+    VALUES (
+        NEW.partner,
+        NEW.village,
+        NEW.beneficiaries,
+        NOW()
+    );
+END//
+
+DELIMITER ;
+
+#to view logs
+SELECT *FROM beneficiary_log;
+
+
+----------------------------------------------------------------------------------------------------------------
+#TASK 8: Stored Procedures
+
+#Create stored procedures that allow programme managers to request reports for a specific partner or district.
+#A. GetPartnerReport(partner_name)
+#The procedure should return:
+		#Partner name
+		#Total individual beneficiaries
+		#Villages served
+		#Districts reached
+		#Partner ranking
+
+DELIMITER //
+
+CREATE PROCEDURE GetPartnerReport(IN partner_name VARCHAR(30))
+BEGIN
+
+    WITH PartnerStats AS (
+        SELECT
+            bpd.partner,
+            SUM(bpd.beneficiaries) AS TotalIndividualBeneficiaries,
+            COUNT(DISTINCT bpd.village) AS VillagesServed,
+            COUNT(DISTINCT d.name) AS DistrictsReached,
+            RANK() OVER (
+                ORDER BY SUM(bpd.beneficiaries) DESC
+            ) AS PartnerRanking
+        FROM beneficiary_partner_data bpd
+        JOIN jurisdiction_hierarchy v
+            ON bpd.village = v.name
+        JOIN jurisdiction_hierarchy d
+            ON v.parent_id = d.id
+        WHERE bpd.beneficiary_type = 'Individuals'
+        GROUP BY bpd.partner
+    )
+
+    SELECT
+        partner AS PartnerName,
+        TotalIndividualBeneficiaries,
+        VillagesServed,
+        DistrictsReached,
+        PartnerRanking
+    FROM PartnerStats
+    WHERE partner = partner_name;
+
+END //
+
+DELIMITER ;
+
+CALL GetPartnerReport('World Vision');
+
+---------------------------------------------------------------------
+#B. GetDistrictImpact(district_name)
+#The procedure should return:
+		#Region
+		#District
+		#District population
+		#Total individual beneficiaries
+		#Coverage rate
+		#Number of partners
+#Both procedures should accept the partner or district name as an input parameter.
+
+DELIMITER //
+
+CREATE PROCEDURE GetDistrictImpact(
+    IN district_name VARCHAR(50)
+)
+BEGIN
+
+    WITH DistrictData AS (
+        SELECT
+            r.name AS Region,
+            d.name AS District,
+            vl.village,
+            vl.total_population,
+            SUM(
+                CASE
+                    WHEN bpd.beneficiary_type = 'Individuals'
+                    THEN bpd.beneficiaries
+                    ELSE 0
+                END
+            ) AS IndividualBeneficiaries,
+            COUNT(DISTINCT bpd.partner) AS VillagePartners
+        FROM village_locations vl
+        JOIN jurisdiction_hierarchy v
+            ON vl.village = v.name
+        JOIN jurisdiction_hierarchy d
+            ON v.parent_id = d.id
+        JOIN jurisdiction_hierarchy r
+            ON d.parent_id = r.id
+        LEFT JOIN beneficiary_partner_data bpd
+            ON vl.village = bpd.village
+        GROUP BY
+            r.name,
+            d.name,
+            vl.village,
+            vl.total_population
+    )
+
+    SELECT
+        Region,
+        District,
+        SUM(total_population) AS DistrictPopulation,
+        SUM(IndividualBeneficiaries) AS TotalIndividualBeneficiaries,
+        ROUND(
+            SUM(IndividualBeneficiaries) * 100.0 /
+            SUM(total_population),
+            2
+        ) AS CoverageRate,
+        SUM(VillagePartners) AS NumberOfPartners
+    FROM DistrictData
+    WHERE District = district_name
+    GROUP BY
+        Region,
+        District;
+
+END //
+
+DELIMITER ;
+
+CALL GetDistrictImpact('Jowhar');
+
+---------------------------------------------------------------------------------------------------------------
+#TASK 9: Advanced Challenge
+#For students who want to go further:
+#Challenge 1 - Identify the partner with the highest number of beneficiaries in each district.
+#Challenge 2 - Identify districts with coverage above the overall average district coverage.
+#Challenge 3 - Identify partners that are the dominant partner in at least one district.
+----------------------------------------------------------
+
+#Challenge 1 - Identify the partner with the highest number of beneficiaries in each district.
+WITH PartnerDistrictRanking AS (
+    SELECT
+        d.name AS District,
+        bpd.partner,
+        SUM(bpd.beneficiaries) AS TotalBeneficiaries,
+        ROW_NUMBER() OVER (
+            PARTITION BY d.name
+            ORDER BY SUM(bpd.beneficiaries) DESC
+        ) AS rn
+    FROM beneficiary_partner_data bpd
+    JOIN jurisdiction_hierarchy v
+        ON bpd.village = v.name
+    JOIN jurisdiction_hierarchy d
+        ON v.parent_id = d.id
+    WHERE bpd.beneficiary_type = 'Individuals'
+    GROUP BY
+        d.name,
+        bpd.partner
+)
+SELECT
+    District,
+    partner,
+    TotalBeneficiaries
+FROM PartnerDistrictRanking
+WHERE rn = 1
+ORDER BY District;
+------------------------------------------------------
+#Challenge 2 - Identify districts with coverage above the overall average district coverage.
+
+WITH DistrictCoverage AS (
+    SELECT
+        d.name AS District,
+        SUM(vl.total_population) AS DistrictPopulation,
+        SUM(bpd.beneficiaries) AS TotalIndividualBeneficiaries,
+        (SUM(bpd.beneficiaries) * 100.0 / SUM(vl.total_population)) AS Coverage
+    FROM beneficiary_partner_data bpd
+    JOIN village_locations vl
+        ON bpd.village = vl.village
+    JOIN jurisdiction_hierarchy v
+        ON vl.village = v.name
+    JOIN jurisdiction_hierarchy d
+        ON v.parent_id = d.id
+    WHERE bpd.beneficiary_type = 'Individuals'
+    GROUP BY d.name
+)
+
+SELECT
+    District,
+    DistrictPopulation,
+    TotalIndividualBeneficiaries,
+    ROUND(Coverage, 2) AS Coverage
+FROM DistrictCoverage
+WHERE Coverage > (
+    SELECT AVG(Coverage)
+    FROM DistrictCoverage
+)
+ORDER BY Coverage DESC;
+-------------------------------------------------------------------
